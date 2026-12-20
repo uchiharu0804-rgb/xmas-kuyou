@@ -65,7 +65,7 @@ var COUNTER_URL = 'https://script.google.com/macros/s/AKfycbxMkyx7QKcRxEcTgl21HD
 var total = 0;
 try { total = Number(localStorage.getItem('kuyou')) || 0; } catch (e) {}
 var W, H, pile = [], flakes = [], words = [], last = 0, rise = 0;
-var COL = 4;
+var COL = 2;
 
 function resize() {
   var r = devicePixelRatio || 1;
@@ -92,8 +92,8 @@ function toDots(text) {
   o.font = font; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillStyle = '#fff';
   lines.forEach(function (l, i) { o.fillText(l, width / 2, i * 44 + 22); });
   var data = o.getImageData(0, 0, off.width, off.height).data, dots = [];
-  for (var y = 0; y < off.height; y += 3) for (var x = 0; x < off.width; x += 3) {
-    if (data[(y * off.width + x) * 4 + 3] > 128) dots.push({ x: (W - width) / 2 + x, y: H * .3 + y, age: -Math.random() * .7, vy: 0, max: 60 + Math.random() * 90, sway: Math.random() * 6.3 });
+  for (var y = 0; y < off.height; y += 2) for (var x = 0; x < off.width; x += 2) {
+    if (data[(y * off.width + x) * 4 + 3] > 128) dots.push({ x: (W - width) / 2 + x, y: H * .3 + y, age: -Math.random() * .7, vy: 0, max: 35 + Math.random() * 115, sway: Math.random() * 6.3 });
   }
   return dots;
 }
@@ -101,9 +101,14 @@ function toDots(text) {
 function land(x) {
   x = (x + (Math.random() - .5) * W * .8 + W) % W; // 文の幅だけに積もると尖るので散らす
   var c = Math.max(0, Math.min(pile.length - 1, Math.round(x / COL)));
-  for (var d = -3; d <= 3; d++) {
+  for (var d = -4; d <= 4; d++) {
     var i = c + d;
-    if (i >= 0 && i < pile.length) pile[i] = Math.min(H * .18, pile[i] + rise * (4 - Math.abs(d)) / 16);
+    if (i >= 0 && i < pile.length) pile[i] = Math.min(H * .18, pile[i] + rise * (5 - Math.abs(d)) / 25);
+  }
+  // 高い所から低い所へ少しずつ崩して、粉雪らしいなだらかな形にする
+  for (var j = Math.max(1, c - 12); j < Math.min(pile.length, c + 12); j++) {
+    var diff = pile[j] - pile[j - 1];
+    if (Math.abs(diff) > .15) { var move = (Math.abs(diff) - .15) / 2 * Math.sign(diff); pile[j] -= move; pile[j - 1] += move; }
   }
 }
 
@@ -202,14 +207,27 @@ function draw(now) {
     }
     if (p.y >= H - pile[Math.max(0, Math.min(pile.length - 1, Math.round(p.x / COL)))]) { land(p.x); return false; }
     ctx.fillStyle = 'rgb(' + Math.round(224 + 31 * t) + ',' + Math.round(82 + 173 * t) + ',' + Math.round(77 + 178 * t) + ')';
-    ctx.fillRect(p.x, p.y, 2.8, 2.8);
+    ctx.fillRect(p.x, p.y, 1.8, 1.8);
     return true;
   });
   if (had && !words.length) finish();
   ctx.fillStyle = '#fff';
   ctx.beginPath(); ctx.moveTo(0, H);
-  pile.forEach(function (h, i) { ctx.lineTo(i * COL, H - h); });
+  var soft = pile.map(function (h, i) { // 描く時だけ前後をならして、角を丸くする
+    var sum = 0;
+    for (var d = -6; d <= 6; d++) sum += pile[Math.max(0, Math.min(pile.length - 1, i + d))];
+    return sum / 13;
+  });
+  soft.forEach(function (h, i) { ctx.lineTo(i * COL, H - h); });
   ctx.lineTo(W, H); ctx.fill();
+  // 表面にこぼれた粒。位置は列番号から決めるので、ちらつかない
+  var hash = function (n) { var v = Math.sin(n * 12.9898) * 43758.5453; return v - Math.floor(v); };
+  soft.forEach(function (h, i) {
+    for (var k = 0; k < 2; k++) {
+      var a = hash(i * 2 + k), up = hash(i * 2 + k + 999);
+      ctx.fillRect(i * COL + a * COL, H - h - up * up * 7, 1, 1);
+    }
+  });
   requestAnimationFrame(draw);
 }
 
