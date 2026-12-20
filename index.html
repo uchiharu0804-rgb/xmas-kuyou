@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>聖夜の愚痴、雪にします</title>
+<meta name="description" content="クリスマスの愚痴を書くと、雪になって積もります。書いた内容はどこにも送られません。">
+<meta property="og:title" content="聖夜の愚痴、雪にします">
+<meta property="og:description" content="クリスマスの愚痴を書くと、雪になって積もります。書いた内容はどこにも送られません。">
+<style>
+  :root { --night: #0d1b33; --white: #fff; --red: #e0524d; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--night); color: var(--white); font-family: "Yu Gothic", "YuGothic", "Hiragino Sans", "Noto Sans JP", sans-serif; font-weight: 500; line-height: 1.8; overflow-x: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  main { position: relative; max-width: 520px; margin: 0 auto; padding: 9vh 24px 0; text-align: center; }
+  h1 { margin: 0; font-size: clamp(26px, 7.4vw, 40px); line-height: 1.5; }
+  h1 span { display: inline-block; }
+  p { margin: 12px 0 0; }
+  .small { font-size: 13px; opacity: .8; }
+  label { display: block; margin-top: 32px; font-weight: bold; text-align: left; font-size: 15px; }
+  textarea { display: block; width: 100%; margin-top: 8px; padding: 14px; border: 2px solid var(--white); border-radius: 0; background: transparent; color: var(--white); font: inherit; font-size: 18px; resize: none; }
+  textarea::placeholder { color: rgba(255,255,255,.55); }
+  button { display: block; width: 100%; margin-top: 16px; padding: 16px; border: 2px solid var(--red); background: var(--red); color: var(--white); font: inherit; font-size: 17px; font-weight: bold; cursor: pointer; }
+  #again { background: var(--night); border-color: var(--white); }
+  #card { display: block; width: 100%; margin-top: 16px; border: 1px solid rgba(255,255,255,.4); }
+  .check { display: flex; gap: 8px; align-items: center; justify-content: center; margin-top: 12px; font-weight: normal; }
+  .check input { width: 20px; height: 20px; accent-color: var(--red); }
+  main { padding-bottom: 32px; }
+  :focus-visible { outline: 3px solid var(--white); outline-offset: 3px; }
+  #done h2 { margin: 0; font-size: 24px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<main>
+  <form id="form">
+    <h1><span>聖夜の愚痴、</span><span>雪にします</span></h1>
+    <p>カップルに言いたいことを、ここで供養していってください。</p>
+    <p class="all"></p>
+    <label for="text">今夜の愚痴</label>
+    <textarea id="text" rows="3" maxlength="60" required placeholder="例：駅前で立ち止まって写真を撮るな"></textarea>
+    <button>雪にして降らせる</button>
+    <p class="small">書いた内容は、自分で共有しない限り、この端末の外に送られません。</p>
+  </form>
+  <div id="done" role="status" hidden>
+    <h2>供養が完了しました</h2>
+    <p id="count"></p>
+    <p class="all"></p>
+    <img id="card" alt="供養の記録カード">
+    <label class="check"><input type="checkbox" id="withText">愚痴の文もカードに載せる</label>
+    <p class="small" id="warn" hidden>名前など、誰のことか分かる内容は載せないでください。</p>
+    <button type="button" id="share">画像つきでXに共有する</button>
+    <p class="small" id="hint"></p>
+    <button type="button" id="again">もう一つ供養する</button>
+  </div>
+</main>
+<script>
+var canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+var form = document.getElementById('form'), done = document.getElementById('done'), input = document.getElementById('text');
+var withText = document.getElementById('withText'), lastText = '', shareFile = null;
+var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// counter.gs をウェブアプリとして公開したURLを入れると、みんなの合計も出る
+var COUNTER_URL = 'https://script.google.com/macros/s/AKfycbxMkyx7QKcRxEcTgl21HDfQm9UAhE5A9i9h4cL_KgC1ONd9Pzg5H-dKsL2wVSYOA0I/exec';
+var total = 0;
+try { total = Number(localStorage.getItem('kuyou')) || 0; } catch (e) {}
+var W, H, pile = [], flakes = [], words = [], last = 0, rise = 0;
+var COL = 4;
+
+function resize() {
+  var r = devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight;
+  canvas.width = W * r; canvas.height = H * r;
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  var cols = Math.ceil(W / COL) + 1;
+  while (pile.length < cols) pile.push(pile.length ? pile[pile.length - 1] : Math.min(6 + total * 12, H * .18));
+  flakes = [];
+  for (var i = 0; i < 70; i++) flakes.push({ x: Math.random() * W, y: Math.random() * H, v: 12 + Math.random() * 28, r: .6 + Math.random() * 1.6 });
+}
+
+// 入力した文をいったん裏の画面に描き、点の集まりに分解する
+function toDots(text) {
+  var off = document.createElement('canvas'), o = off.getContext('2d');
+  var width = Math.min(W - 32, 480), lines = [''];
+  var font = 'bold 30px "Hiragino Sans", "Yu Gothic", sans-serif';
+  o.font = font;
+  Array.from(text.replace(/\s+/g, ' ')).forEach(function (ch) {
+    if (o.measureText(lines[lines.length - 1] + ch).width > width) lines.push('');
+    lines[lines.length - 1] += ch;
+  });
+  off.width = width; off.height = lines.length * 44;
+  o.font = font; o.textAlign = 'center'; o.textBaseline = 'middle'; o.fillStyle = '#fff';
+  lines.forEach(function (l, i) { o.fillText(l, width / 2, i * 44 + 22); });
+  var data = o.getImageData(0, 0, off.width, off.height).data, dots = [];
+  for (var y = 0; y < off.height; y += 3) for (var x = 0; x < off.width; x += 3) {
+    if (data[(y * off.width + x) * 4 + 3] > 128) dots.push({ x: (W - width) / 2 + x, y: H * .3 + y, age: -Math.random() * .7, vy: 0, max: 60 + Math.random() * 90, sway: Math.random() * 6.3 });
+  }
+  return dots;
+}
+
+function land(x) {
+  x = (x + (Math.random() - .5) * W * .8 + W) % W; // 文の幅だけに積もると尖るので散らす
+  var c = Math.max(0, Math.min(pile.length - 1, Math.round(x / COL)));
+  for (var d = -3; d <= 3; d++) {
+    var i = c + d;
+    if (i >= 0 && i < pile.length) pile[i] = Math.min(H * .18, pile[i] + rise * (4 - Math.abs(d)) / 16);
+  }
+}
+
+function finish() {
+  total++;
+  try { localStorage.setItem('kuyou', total); } catch (e) {}
+  countAll('POST');
+  document.getElementById('count').textContent = 'あなたの分は、これまで' + total + '件です。';
+  withText.checked = false;
+  document.getElementById('hint').textContent = '';
+  makeCard();
+  document.getElementById('warn').hidden = true;
+  done.hidden = false;
+}
+
+function message() { return 'クリスマスの愚痴を' + total + '件、雪にして供養しました。 #聖夜の愚痴供養'; }
+function pageUrl() { return /^https:/.test(location.protocol) ? location.origin + location.pathname : ''; }
+
+// 共有ボタンを押した瞬間に画像が要るので、先に作っておく
+function makeCard() {
+  var c = document.createElement('canvas'), o = c.getContext('2d');
+  c.width = 1200; c.height = 675;
+  var font = function (px) { o.font = 'bold ' + px + 'px "Hiragino Sans", "Yu Gothic", sans-serif'; };
+  o.fillStyle = '#0d1b33'; o.fillRect(0, 0, 1200, 675);
+  o.fillStyle = '#fff';
+  for (var i = 0; i < 120; i++) { o.beginPath(); o.arc((i * 367) % 1200, (i * 211) % 600, 1 + i % 3, 0, 6.3); o.fill(); }
+  o.beginPath(); o.moveTo(0, 675);
+  for (var x = 0; x <= 1200; x += 40) o.lineTo(x, 610 + Math.sin(x / 97) * 14 + Math.sin(x / 31) * 6);
+  o.lineTo(1200, 675); o.fill();
+  o.textAlign = 'center';
+  font(56); o.fillText('聖夜の愚痴、供養しました', 600, 120);
+  o.fillStyle = '#e0524d'; o.fillRect(540, 155, 120, 6);
+  o.fillStyle = '#fff';
+  if (withText.checked) {
+    font(40);
+    var lines = [''];
+    Array.from('「' + lastText + '」').forEach(function (ch) {
+      if (o.measureText(lines[lines.length - 1] + ch).width > 1000) lines.push('');
+      lines[lines.length - 1] += ch;
+    });
+    lines.forEach(function (l, i) { o.fillText(l, 600, 320 - (lines.length - 1) * 32 + i * 64); });
+  } else {
+    font(150); o.fillText(total + '件', 600, 370);
+    font(34); o.fillText('内容はひみつです', 600, 440);
+  }
+  font(34); o.fillText(withText.checked ? total + '件目が雪になりました' : '雪になって積もりました', 600, 540);
+  var data = c.toDataURL('image/png');
+  document.getElementById('card').src = data;
+  var bin = atob(data.split(',')[1]), bytes = new Uint8Array(bin.length);
+  for (var j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+  shareFile = new File([bytes], 'kuyou.png', { type: 'image/png' });
+}
+
+function share() {
+  var hint = document.getElementById('hint'), url = pageUrl();
+  var data = { files: [shareFile], text: message() + (url ? ' ' + url : '') };
+  if (navigator.canShare && navigator.canShare(data)) {
+    navigator.share(data).catch(function (e) { if (e.name !== 'AbortError') hint.textContent = '共有できませんでした。カードを長押しして保存してください。'; });
+    return;
+  }
+  // 画像を直接渡せない端末では、保存してから投稿画面を開く
+  var a = document.createElement('a');
+  a.href = document.getElementById('card').src; a.download = 'kuyou.png'; a.click();
+  window.open('https://twitter.com/intent/tweet?text=' + encodeURIComponent(data.text), '_blank', 'noopener');
+  hint.textContent = '画像を保存しました。開いた投稿画面に添付してください。';
+}
+
+// 数えられない時は合計の行を出さないだけで、供養は続けられる
+function countAll(method) {
+  if (!COUNTER_URL) return;
+  fetch(COUNTER_URL, { method: method })
+    .then(function (r) { return r.text(); })
+    .then(function (t) {
+      if (!/^\d+$/.test(t)) return;
+      document.querySelectorAll('.all').forEach(function (el) { el.textContent = 'みんなで' + t + '件が雪になりました。'; });
+    })
+    .catch(function () {});
+}
+
+function draw(now) {
+  var dt = Math.min((now - last) / 1000 || 0, .05); last = now;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,255,255,.6)';
+  flakes.forEach(function (f) {
+    if (!still) f.y = (f.y + f.v * dt) % H;
+    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.3); ctx.fill();
+  });
+  var had = words.length;
+  words = words.filter(function (p) {
+    p.age += dt;
+    var t = Math.max(0, Math.min(1, (p.age - .9) / .9)); // 赤い文字が白くなってから落ちる
+    if (p.age > 1.6) {
+      p.vy = Math.min(p.max, p.vy + 70 * dt);
+      p.y += p.vy * dt;
+      p.x += Math.sin(now / 600 + p.sway) * 18 * dt;
+    }
+    if (p.y >= H - pile[Math.max(0, Math.min(pile.length - 1, Math.round(p.x / COL)))]) { land(p.x); return false; }
+    ctx.fillStyle = 'rgb(' + Math.round(224 + 31 * t) + ',' + Math.round(82 + 173 * t) + ',' + Math.round(77 + 178 * t) + ')';
+    ctx.fillRect(p.x, p.y, 2.8, 2.8);
+    return true;
+  });
+  if (had && !words.length) finish();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.moveTo(0, H);
+  pile.forEach(function (h, i) { ctx.lineTo(i * COL, H - h); });
+  ctx.lineTo(W, H); ctx.fill();
+  requestAnimationFrame(draw);
+}
+
+form.addEventListener('submit', function (e) {
+  e.preventDefault();
+  var text = input.value.trim();
+  if (!text) { input.value = ''; input.reportValidity(); return; }
+  input.blur();
+  form.hidden = true;
+  var dots = toDots(text);
+  input.value = '';
+  lastText = text;
+  rise = 24 * pile.length / dots.length;
+  if (still) { dots.forEach(function (p) { land(p.x); }); finish(); }
+  else words = dots;
+});
+document.getElementById('again').addEventListener('click', function () {
+  done.hidden = true; form.hidden = false; input.focus();
+});
+document.getElementById('share').addEventListener('click', share);
+withText.addEventListener('change', function () {
+  document.getElementById('warn').hidden = !withText.checked;
+  makeCard();
+});
+addEventListener('resize', resize);
+resize();
+countAll('GET');
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
