@@ -29,6 +29,16 @@
   :focus-visible { outline: 3px solid var(--white); outline-offset: 3px; }
   #done h2 { margin: 0; font-size: 24px; }
   [hidden] { display: none !important; }
+  /* 雪が後ろまで来ても読めるように、夜空と同じ色の下地を敷く */
+  #form, #done { padding: 16px; background: var(--night); }
+  .full { display: none; font-weight: bold; }
+  body.white .full { display: block; }
+  body.white #form, body.white #done { background: none; }
+  body.white main, body.white textarea, body.white #again { color: var(--night); border-color: var(--night); }
+  body.white #again { background: var(--white); }
+  body.white button:not(#again) { color: var(--white); }
+  body.white textarea::placeholder { color: rgba(13,27,51,.55); }
+  body.white :focus-visible { outline-color: var(--night); }
 </style>
 </head>
 <body>
@@ -38,6 +48,7 @@
     <h1><span>聖夜の愚痴、</span><span>雪にします</span></h1>
     <p>カップルに言いたいことを、ここで供養していってください。</p>
     <p class="all"></p>
+    <p class="full">1万件の愚痴で、画面は真っ白になりました。</p>
     <label for="text">今夜の愚痴</label>
     <textarea id="text" rows="3" maxlength="60" required placeholder="例：駅前で立ち止まって写真を撮るな"></textarea>
     <button>雪にして降らせる</button>
@@ -64,6 +75,9 @@ var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 var COUNTER_URL = 'https://script.google.com/macros/s/AKfycbxMkyx7QKcRxEcTgl21HDfQm9UAhE5A9i9h4cL_KgC1ONd9Pzg5H-dKsL2wVSYOA0I/exec';
 var total = 0;
 try { total = Number(localStorage.getItem('kuyou')) || 0; } catch (e) {}
+// 合計 FULL 件で画面が真っ白になる。?preview=5000 のように付けると、その件数の見た目を確かめられる
+var FULL = 10000, level = 0, allCount = 0;
+var preview = Number(new URLSearchParams(location.search).get('preview')) || 0;
 var W, H, pile = [], flakes = [], words = [], last = 0, rise = 0;
 var COL = 2;
 
@@ -73,7 +87,7 @@ function resize() {
   canvas.width = W * r; canvas.height = H * r;
   ctx.setTransform(r, 0, 0, r, 0, 0);
   var cols = Math.ceil(W / COL) + 1;
-  while (pile.length < cols) pile.push(pile.length ? pile[pile.length - 1] : Math.min(6 + total * 12, H * .18));
+  while (pile.length < cols) pile.push(pile.length ? pile[pile.length - 1] : 6);
   flakes = [];
   for (var i = 0; i < 70; i++) flakes.push({ x: Math.random() * W, y: Math.random() * H, v: 12 + Math.random() * 28, r: .6 + Math.random() * 1.6 });
 }
@@ -103,7 +117,7 @@ function land(x) {
   var c = Math.max(0, Math.min(pile.length - 1, Math.round(x / COL)));
   for (var d = -4; d <= 4; d++) {
     var i = c + d;
-    if (i >= 0 && i < pile.length) pile[i] = Math.min(H * .18, pile[i] + rise * (5 - Math.abs(d)) / 25);
+    if (i >= 0 && i < pile.length) pile[i] = Math.min(40, pile[i] + rise * (5 - Math.abs(d)) / 25);
   }
   // 高い所から低い所へ少しずつ崩して、粉雪らしいなだらかな形にする
   for (var j = Math.max(1, c - 12); j < Math.min(pile.length, c + 12); j++) {
@@ -115,7 +129,7 @@ function land(x) {
 function finish() {
   total++;
   try { localStorage.setItem('kuyou', total); } catch (e) {}
-  countAll('POST');
+  if (!preview) countAll('POST');
   document.getElementById('count').textContent = 'あなたの分は、これまで' + total + '件です。';
   withText.checked = false;
   document.getElementById('hint').textContent = '';
@@ -182,15 +196,25 @@ function countAll(method) {
   fetch(COUNTER_URL, { method: method })
     .then(function (r) { return r.text(); })
     .then(function (t) {
-      if (!/^\d+$/.test(t)) return;
+      if (!/^\d+$/.test(t) || preview) return;
+      allCount = Number(t);
       document.querySelectorAll('.all').forEach(function (el) { el.textContent = 'みんなで' + t + '件が雪になりました。'; });
     })
     .catch(function () {});
 }
 
+// 平方根にして、件数が少ないうちも増えたのが分かるようにする
+function targetLevel() {
+  var ratio = Math.sqrt(Math.max(preview || allCount, preview ? 0 : total) / FULL);
+  return ratio >= 1 ? H + 20 : H * ratio;
+}
+
 function draw(now) {
   var dt = Math.min((now - last) / 1000 || 0, .05); last = now;
   ctx.clearRect(0, 0, W, H);
+  var target = targetLevel();
+  level = still ? target : level + (target - level) * Math.min(1, dt * 1.5);
+  document.body.classList.toggle('white', level > H);
   ctx.fillStyle = 'rgba(255,255,255,.6)';
   flakes.forEach(function (f) {
     if (!still) f.y = (f.y + f.v * dt) % H;
@@ -205,7 +229,7 @@ function draw(now) {
       p.y += p.vy * dt;
       p.x += Math.sin(now / 600 + p.sway) * 18 * dt;
     }
-    if (p.y >= H - pile[Math.max(0, Math.min(pile.length - 1, Math.round(p.x / COL)))]) { land(p.x); return false; }
+    if (p.age > 1.6 && p.y >= H - level - pile[Math.max(0, Math.min(pile.length - 1, Math.round(p.x / COL)))]) { land(p.x); return false; }
     ctx.fillStyle = 'rgb(' + Math.round(224 + 31 * t) + ',' + Math.round(82 + 173 * t) + ',' + Math.round(77 + 178 * t) + ')';
     ctx.fillRect(p.x, p.y, 1.8, 1.8);
     return true;
@@ -218,14 +242,14 @@ function draw(now) {
     for (var d = -6; d <= 6; d++) sum += pile[Math.max(0, Math.min(pile.length - 1, i + d))];
     return sum / 13;
   });
-  soft.forEach(function (h, i) { ctx.lineTo(i * COL, H - h); });
+  soft.forEach(function (h, i) { ctx.lineTo(i * COL, H - level - h); });
   ctx.lineTo(W, H); ctx.fill();
   // 表面にこぼれた粒。位置は列番号から決めるので、ちらつかない
   var hash = function (n) { var v = Math.sin(n * 12.9898) * 43758.5453; return v - Math.floor(v); };
   soft.forEach(function (h, i) {
     for (var k = 0; k < 2; k++) {
       var a = hash(i * 2 + k), up = hash(i * 2 + k + 999);
-      ctx.fillRect(i * COL + a * COL, H - h - up * up * 7, 1, 1);
+      ctx.fillRect(i * COL + a * COL, H - level - h - up * up * 7, 1, 1);
     }
   });
   requestAnimationFrame(draw);
@@ -240,7 +264,7 @@ form.addEventListener('submit', function (e) {
   var dots = toDots(text);
   input.value = '';
   lastText = text;
-  rise = 24 * pile.length / dots.length;
+  rise = 8 * pile.length / dots.length;
   if (still) { dots.forEach(function (p) { land(p.x); }); finish(); }
   else words = dots;
 });
@@ -254,7 +278,8 @@ withText.addEventListener('change', function () {
 });
 addEventListener('resize', resize);
 resize();
-countAll('GET');
+if (preview) document.querySelectorAll('.all').forEach(function (el) { el.textContent = 'プレビュー：' + preview + '件のときの見た目です。'; });
+else countAll('GET');
 requestAnimationFrame(draw);
 </script>
 </body>
