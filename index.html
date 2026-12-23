@@ -89,7 +89,7 @@ function resize() {
   var cols = Math.ceil(W / COL) + 1;
   while (pile.length < cols) pile.push(pile.length ? pile[pile.length - 1] : 6);
   flakes = [];
-  for (var i = 0; i < 70; i++) flakes.push({ x: Math.random() * W, y: Math.random() * H, v: 12 + Math.random() * 28, r: .6 + Math.random() * 1.6 });
+  for (var i = 0; i < 70; i++) flakes.push({ x: Math.random() * W, y: Math.random() * H, v: 22 + Math.random() * 50, r: .6 + Math.random() * 1.6 });
 }
 
 // 入力した文をいったん裏の画面に描き、点の集まりに分解する
@@ -107,7 +107,7 @@ function toDots(text) {
   lines.forEach(function (l, i) { o.fillText(l, width / 2, i * 44 + 22); });
   var data = o.getImageData(0, 0, off.width, off.height).data, dots = [];
   for (var y = 0; y < off.height; y += 2) for (var x = 0; x < off.width; x += 2) {
-    if (data[(y * off.width + x) * 4 + 3] > 128) dots.push({ x: (W - width) / 2 + x, y: H * .3 + y, age: -Math.random() * .7, vy: 0, max: 35 + Math.random() * 115, sway: Math.random() * 6.3 });
+    if (data[(y * off.width + x) * 4 + 3] > 128) dots.push({ x: (W - width) / 2 + x, y: H * .3 + y, age: -Math.random() * .7, vy: 0, max: 80 + Math.random() * 200, sway: Math.random() * 6.3 });
   }
   return dots;
 }
@@ -225,7 +225,7 @@ function draw(now) {
     p.age += dt;
     var t = Math.max(0, Math.min(1, (p.age - .9) / .9)); // 赤い文字が白くなってから落ちる
     if (p.age > 1.6) {
-      p.vy = Math.min(p.max, p.vy + 70 * dt);
+      p.vy = Math.min(p.max, p.vy + 180 * dt);
       p.y += p.vy * dt;
       p.x += Math.sin(now / 600 + p.sway) * 18 * dt;
     }
